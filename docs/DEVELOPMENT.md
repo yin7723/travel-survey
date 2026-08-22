@@ -238,7 +238,7 @@ The minimum implementation may return `committed` with `submission_id` when `rec
   ],
   "last_24_hours": [
     {
-      "bucket_start": "2026-08-21T05:00:00Z",
+      "bucket_start": "2026-08-21T04:00:00Z",
       "participants": 120,
       "country_selections": 354,
       "selection_distribution": [
@@ -257,11 +257,11 @@ The minimum implementation may return `committed` with `submission_id` when `rec
 }
 ```
 
-The endpoint must return all 24 hourly buckets, including zero-filled hours. The current partial UTC hour is included. Nginx caches successful GET responses; FastAPI does not set `Cache-Control`.
+The endpoint must return 25 hourly buckets for `hours=24` (the current partial UTC hour plus one extra earliest hour so the window reaches exactly 24 hours before `generated_at`). Zero-filled hours are included. The earliest bucket is itself partial: it counts only rows with `created_at >= generated_at - 24 hours`. Nginx caches successful GET responses; FastAPI does not set `Cache-Control`.
 
 `totals.country_selections` is the total number of country choices made by all participants, calculated as `SUM(cardinality(country_codes))`. The top-level `selection_distribution` always contains five entries for selection sizes 1 through 5, including zero-count entries. The sum of its `participants` values must equal `totals.participants`.
 
-Each `last_24_hours[].participants` value is the total number of vote rows created during that UTC hour; `last_24_hours[].country_selections` is the number of country choices contained in those rows. Every hourly `selection_distribution` also contains all five selection sizes, including zeros, and its participant counts must sum to that hour's `participants`.
+Each `last_24_hours[].participants` value is the number of vote rows in that UTC hour that also fall inside the rolling lookback; `last_24_hours[].country_selections` is the number of country choices contained in those rows. Every hourly `selection_distribution` also contains all five selection sizes, including zeros, and its participant counts must sum to that hour's `participants`.
 
 Country totals and the top three are ordered by vote count descending, then country code ascending to make ties deterministic.
 
@@ -336,15 +336,17 @@ ORDER BY votes DESC, country_code ASC;
 
 FastAPI takes the first three rows for `top_countries` and returns the complete set as `country_totals`.
 
-Hourly participant and country-selection totals use the `created_at` index to limit the source rows and `generate_series` to preserve empty UTC hours:
+Hourly participant and country-selection totals use the `created_at` index to limit the source rows and `generate_series` to preserve empty UTC hours. A lookback of N hours emits N+1 hour-aligned buckets so votes from exactly N hours ago are included:
 
 ```sql
 WITH bounds AS (
-    SELECT date_trunc('hour', now()) AS current_hour
+    SELECT
+        date_trunc('hour', now()) AS current_hour,
+        now() - interval '24 hours' AS window_start
 ),
 buckets AS (
     SELECT generate_series(
-        current_hour - interval '23 hours',
+        current_hour - interval '24 hours',
         current_hour,
         interval '1 hour'
     ) AS bucket_start
@@ -355,7 +357,7 @@ hourly AS (
            count(*) AS participants,
            sum(cardinality(country_codes)) AS country_selections
     FROM votes, bounds
-    WHERE created_at >= current_hour - interval '23 hours'
+    WHERE created_at >= window_start
       AND created_at < current_hour + interval '1 hour'
     GROUP BY date_trunc('hour', created_at)
 )
@@ -367,14 +369,14 @@ LEFT JOIN hourly USING (bucket_start)
 ORDER BY buckets.bucket_start;
 ```
 
-The participant selection-size distribution for the same 24-hour window is grouped by hour and array cardinality:
+The participant selection-size distribution for the same rolling window is grouped by hour and array cardinality:
 
 ```sql
 SELECT date_trunc('hour', created_at) AS bucket_start,
        cardinality(country_codes) AS countries_selected,
        count(*) AS participants
 FROM votes
-WHERE created_at >= date_trunc('hour', now()) - interval '23 hours'
+WHERE created_at >= now() - interval '24 hours'
   AND created_at < date_trunc('hour', now()) + interval '1 hour'
 GROUP BY bucket_start, countries_selected
 ORDER BY bucket_start, countries_selected;
@@ -390,7 +392,7 @@ SELECT date_trunc('hour', created_at) AS bucket_start,
        count(*) AS votes
 FROM votes
 CROSS JOIN LATERAL unnest(country_codes) AS selected(country_code)
-WHERE created_at >= date_trunc('hour', now()) - interval '23 hours'
+WHERE created_at >= now() - interval '24 hours'
   AND created_at < date_trunc('hour', now()) + interval '1 hour'
 GROUP BY bucket_start, country_code
 ORDER BY bucket_start, country_code;
@@ -556,7 +558,7 @@ SELECT pg_size_pretty(pg_table_size('votes')) AS heap,
        pg_size_pretty(pg_total_relation_size('votes')) AS total;
 ```
 
-The generated result statistics must match independent source-table checks, including total participants, total country selections, global 1–5 selection-size counts, and participant/selection-size counts for each of the last 24 hourly buckets.
+The generated result statistics must match independent source-table checks, including total participants, total country selections, global 1–5 selection-size counts, and participant/selection-size counts for each of the last 25 hourly buckets in a 24-hour lookback.
 
 ## 13. Storage estimate for one million rows
 
@@ -638,7 +640,7 @@ Although abusive use is excluded from the assignment:
 - Direct totals equal `COUNT(*)` and `SUM(cardinality(country_codes))` from `votes`.
 - Global selection distribution has five buckets, matches direct cardinality grouping, and sums to total participants.
 - Country totals/top three equal one source-table `unnest` aggregation.
-- Hourly output includes 24 buckets with correct participant, country-selection, and five-bucket selection-distribution counts.
+- Hourly output includes 25 buckets for a 24-hour lookback, with a partial earliest hour from `now - 24 hours`, correct participant, country-selection, and five-bucket selection-distribution counts.
 - Writer fallback when no read replica is configured.
 - Replica endpoints remain read-only.
 
@@ -647,7 +649,7 @@ Although abusive use is excluded from the assignment:
 - Submit 1–5 countries through Nginx and observe committed totals.
 - Render all three languages.
 - Preserve query parameters into bounded `user_info`.
-- Verify totals, top three, global selection distribution, and 24 complete hourly buckets with hourly selection distributions.
+- Verify totals, top three, global selection distribution, and 25 hourly buckets for a 24-hour lookback with hourly selection distributions.
 - Scale API and worker containers without changing behavior.
 - Restart RabbitMQ, a worker, an API instance, and the writer under controlled tests without acknowledged-vote loss.
 
@@ -714,7 +716,7 @@ Record hardware, container limits, API/worker counts, pool sizes, queue drain ti
 | Selection-size distribution | API and bar chart show participant counts for exactly 1, 2, 3, 4, and 5 selected countries, including zero buckets. |
 | Total-vote visualization | ECharts renders country-selection totals. |
 | Top three countries | API returns deterministic top three and UI highlights them. |
-| Last-24-hour distribution | API emits 24 UTC hourly buckets with participant count, country-selection count, five selection-size buckets, and per-country votes; the UI renders the hourly selection-size chart. |
+| Last-24-hour distribution | API emits 25 UTC hourly buckets for a 24-hour lookback, with a partial earliest hour, participant count, country-selection count, five selection-size buckets, and per-country votes; the UI renders the hourly selection-size chart. |
 | FastAPI backend | Versioned APIs, health endpoints, worker integration, and tests run in backend containers. |
 | HTML, vanilla JS, ECharts | Static survey and result pages use no frontend framework. |
 | PostgreSQL array, timestamp, JSON | Each append-only vote row contains `varchar(3)[]`, `timestamptz`, and `jsonb`. |

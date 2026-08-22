@@ -73,7 +73,7 @@ def insert_batch(connection, rows: list[tuple]) -> None:
                 copy.write_row(row)
 
 
-def print_checks(connection, hours: int = 24) -> None:
+def print_checks(connection, settings: Settings, hours: int = 24) -> None:
     now = datetime.now(timezone.utc)
     with connection.cursor() as cursor:
         cursor.execute("ANALYZE votes")
@@ -100,7 +100,7 @@ def print_checks(connection, hours: int = 24) -> None:
         )
         selection_counts = {int(row[0]): int(row[1]) for row in cursor.fetchall()}
         print("selection_distribution=")
-        for size in range(1, 6):
+        for size in settings.selection_sizes:
             print(f"  {size}={selection_counts.get(size, 0)}")
 
         cursor.execute(
@@ -122,11 +122,12 @@ def print_checks(connection, hours: int = 24) -> None:
             SELECT date_trunc('hour', created_at) AS bucket_start,
                    count(*) AS participants
             FROM votes
-            WHERE created_at >= date_trunc('hour', now()) - interval '23 hours'
+            WHERE created_at >= now() - make_interval(hours => %s)
               AND created_at < date_trunc('hour', now()) + interval '1 hour'
             GROUP BY 1
             ORDER BY 1
-            """
+            """,
+            (hours,),
         )
         hourly = {row[0]: int(row[1]) for row in cursor.fetchall()}
         print("last_24_hours_participants=")
@@ -141,11 +142,12 @@ def print_checks(connection, hours: int = 24) -> None:
                    cardinality(country_codes) AS countries_selected,
                    count(*) AS participants
             FROM votes
-            WHERE created_at >= date_trunc('hour', now()) - interval '23 hours'
+            WHERE created_at >= now() - make_interval(hours => %s)
               AND created_at < date_trunc('hour', now()) + interval '1 hour'
             GROUP BY 1, 2
             ORDER BY 1, 2
-            """
+            """,
+            (hours,),
         )
         print("last_24_hours_selection_distribution=")
         hourly_selection: dict = {}
@@ -154,7 +156,9 @@ def print_checks(connection, hours: int = 24) -> None:
         for bucket in hourly_bucket_starts(now, hours):
             naive = bucket.replace(tzinfo=None) if bucket.tzinfo else bucket
             counts = hourly_selection.get(bucket) or hourly_selection.get(naive) or {}
-            parts = ",".join(f"{size}:{counts.get(size, 0)}" for size in range(1, 6))
+            parts = ",".join(
+                f"{size}:{counts.get(size, 0)}" for size in settings.selection_sizes
+            )
             print(f"  {bucket.isoformat()}={parts}")
 
         cursor.execute(
@@ -226,7 +230,7 @@ def main() -> None:
 
         elapsed = time.perf_counter() - started
         print(f"inserted={inserted} elapsed_sec={elapsed:.1f}", flush=True)
-        print_checks(connection)
+        print_checks(connection, settings)
         connection.commit()
 
 

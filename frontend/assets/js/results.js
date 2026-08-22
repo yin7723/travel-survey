@@ -1,10 +1,13 @@
 const MIN_POLL_MS = 30000;
-const SELECTION_SIZES = [1, 2, 3, 4, 5];
 let totalsChart;
 let selectionChart;
 let hourlyChart;
 let hourlySelectionChart;
 let lastFetchAt = 0;
+
+function selectionSizes(distribution) {
+  return (distribution || []).map((row) => row.countries_selected);
+}
 
 async function startResults() {
   await I18n.init();
@@ -79,6 +82,7 @@ function selectionLabel(size) {
 function renderSelectionChart(distribution) {
   const el = document.querySelector("#selection-chart");
   selectionChart = selectionChart || window.echarts.init(el);
+  const sizes = selectionSizes(distribution);
   const bySize = Object.fromEntries(
     distribution.map((row) => [row.countries_selected, row.participants])
   );
@@ -86,14 +90,14 @@ function renderSelectionChart(distribution) {
     tooltip: { trigger: "axis" },
     xAxis: {
       type: "category",
-      data: SELECTION_SIZES.map(selectionLabel),
+      data: sizes.map(selectionLabel),
     },
     yAxis: { type: "value", minInterval: 1 },
     series: [
       {
         type: "bar",
         name: I18n.t("participants"),
-        data: SELECTION_SIZES.map((size) => bySize[size] || 0),
+        data: sizes.map((size) => bySize[size] || 0),
       },
     ],
   }, true);
@@ -120,7 +124,12 @@ function renderHourlyChart(buckets) {
   hourlyChart.setOption({
     tooltip: { trigger: "axis" },
     legend: { type: "scroll" },
-    xAxis: { type: "category", data: hours, axisLabel: { rotate: 45 } },
+    grid: { left: 16, right: 16, top: 48, bottom: 24, containLabel: true },
+    xAxis: {
+      type: "category",
+      data: hours,
+      axisLabel: { rotate: 45, margin: 16, hideOverlap: false },
+    },
     yAxis: { type: "value", minInterval: 1 },
     series: series.length
       ? series
@@ -132,7 +141,8 @@ function renderHourlySelectionChart(buckets) {
   const el = document.querySelector("#hourly-selection-chart");
   hourlySelectionChart = hourlySelectionChart || window.echarts.init(el);
   const hours = buckets.map((bucket) => formatLocalBucket(bucket.bucket_start));
-  const series = SELECTION_SIZES.map((size) => ({
+  const sizes = selectionSizes(buckets[0]?.selection_distribution);
+  const series = sizes.map((size) => ({
     name: selectionLabel(size),
     type: "bar",
     stack: "selection",
@@ -146,7 +156,12 @@ function renderHourlySelectionChart(buckets) {
   hourlySelectionChart.setOption({
     tooltip: { trigger: "axis" },
     legend: { type: "scroll" },
-    xAxis: { type: "category", data: hours, axisLabel: { rotate: 45 } },
+    grid: { left: 16, right: 16, top: 48, bottom: 24, containLabel: true },
+    xAxis: {
+      type: "category",
+      data: hours,
+      axisLabel: { rotate: 45, margin: 16, hideOverlap: false },
+    },
     yAxis: { type: "value", minInterval: 1 },
     series,
   }, true);

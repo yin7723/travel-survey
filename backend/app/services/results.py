@@ -14,8 +14,6 @@ from app.schemas.results import (
     SelectionSizeCount,
 )
 
-SELECTION_SIZES = (1, 2, 3, 4, 5)
-
 TOTALS_SQL = text(
     """
     SELECT count(*) AS participants,
@@ -47,11 +45,14 @@ COUNTRY_TOTALS_SQL = text(
 HOURLY_TOTALS_SQL = text(
     """
     WITH bounds AS (
-        SELECT date_trunc('hour', CAST(:now AS timestamptz)) AS current_hour
+        SELECT
+            date_trunc('hour', CAST(:now AS timestamptz)) AS current_hour,
+            CAST(:now AS timestamptz)
+                - make_interval(hours => :lookback_hours) AS window_start
     ),
     buckets AS (
         SELECT generate_series(
-            current_hour - make_interval(hours => :offset_hours),
+            current_hour - make_interval(hours => :lookback_hours),
             current_hour,
             interval '1 hour'
         ) AS bucket_start
@@ -62,7 +63,7 @@ HOURLY_TOTALS_SQL = text(
                count(*) AS participants,
                coalesce(sum(cardinality(country_codes)), 0) AS country_selections
         FROM votes, bounds
-        WHERE created_at >= current_hour - make_interval(hours => :offset_hours)
+        WHERE created_at >= window_start
           AND created_at < current_hour + interval '1 hour'
         GROUP BY date_trunc('hour', created_at)
     )
@@ -81,8 +82,8 @@ HOURLY_SELECTION_SQL = text(
            cardinality(country_codes) AS countries_selected,
            count(*) AS participants
     FROM votes
-    WHERE created_at >= date_trunc('hour', CAST(:now AS timestamptz))
-          - make_interval(hours => :offset_hours)
+    WHERE created_at >= CAST(:now AS timestamptz)
+          - make_interval(hours => :lookback_hours)
       AND created_at < date_trunc('hour', CAST(:now AS timestamptz)) + interval '1 hour'
     GROUP BY bucket_start, countries_selected
     ORDER BY bucket_start, countries_selected
@@ -96,8 +97,8 @@ HOURLY_COUNTRIES_SQL = text(
            count(*) AS votes
     FROM votes
     CROSS JOIN LATERAL unnest(country_codes) AS selected(country_code)
-    WHERE created_at >= date_trunc('hour', CAST(:now AS timestamptz))
-          - make_interval(hours => :offset_hours)
+    WHERE created_at >= CAST(:now AS timestamptz)
+          - make_interval(hours => :lookback_hours)
       AND created_at < date_trunc('hour', CAST(:now AS timestamptz)) + interval '1 hour'
     GROUP BY bucket_start, country_code
     ORDER BY bucket_start, country_code
@@ -111,13 +112,16 @@ def aware_utc(moment: datetime) -> datetime:
     return moment.astimezone(timezone.utc)
 
 
-def fill_selection_distribution(counts: dict[int, int]) -> list[SelectionSizeCount]:
+def fill_selection_distribution(
+    counts: dict[int, int],
+    settings: Settings,
+) -> list[SelectionSizeCount]:
     return [
         SelectionSizeCount(
             countries_selected=size,
             participants=int(counts.get(size, 0)),
         )
-        for size in SELECTION_SIZES
+        for size in settings.selection_sizes
     ]
 
 
@@ -128,7 +132,7 @@ def utc_hour(moment: datetime) -> datetime:
 
 def hourly_bucket_starts(now: datetime, hours: int) -> list[datetime]:
     current = utc_hour(now)
-    return [current - timedelta(hours=offset) for offset in range(hours - 1, -1, -1)]
+    return [current - timedelta(hours=offset) for offset in range(hours, -1, -1)]
 
 
 async def fetch_results(
@@ -140,7 +144,6 @@ async def fetch_results(
 ) -> ResultsResponse:
     generated_at = now or datetime.now(timezone.utc)
     bounded_hours = max(1, min(hours, settings.max_result_hours))
-    offset_hours = bounded_hours - 1
 
     await session.execute(text("SET LOCAL TIME ZONE 'UTC'"))
     await session.execute(
@@ -150,7 +153,7 @@ async def fetch_results(
     totals_row = (await session.execute(TOTALS_SQL)).one()
     selection_rows = (await session.execute(SELECTION_DISTRIBUTION_SQL)).all()
     country_rows = (await session.execute(COUNTRY_TOTALS_SQL)).all()
-    hourly_params = {"now": generated_at, "offset_hours": offset_hours}
+    hourly_params = {"now": generated_at, "lookback_hours": bounded_hours}
     hourly_rows = (await session.execute(HOURLY_TOTALS_SQL, hourly_params)).all()
     hourly_selection_rows = (await session.execute(HOURLY_SELECTION_SQL, hourly_params)).all()
     hourly_country_rows = (await session.execute(HOURLY_COUNTRIES_SQL, hourly_params)).all()
@@ -160,7 +163,8 @@ async def fetch_results(
         for row in country_rows
     ]
     global_selection = fill_selection_distribution(
-        {int(row.countries_selected): int(row.participants) for row in selection_rows}
+        {int(row.countries_selected): int(row.participants) for row in selection_rows},
+        settings,
     )
 
     countries_by_bucket: dict[datetime, list[CountryVotes]] = {}
@@ -183,7 +187,8 @@ async def fetch_results(
             participants=int(row.participants),
             country_selections=int(row.country_selections),
             selection_distribution=fill_selection_distribution(
-                selection_by_bucket.get(aware_utc(row.bucket_start), {})
+                selection_by_bucket.get(aware_utc(row.bucket_start), {}),
+                settings,
             ),
             countries=countries_by_bucket.get(aware_utc(row.bucket_start), []),
         )

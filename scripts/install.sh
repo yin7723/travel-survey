@@ -112,7 +112,7 @@ info "Building and starting services"
 "${COMPOSE[@]}" up -d --build postgres-writer rabbitmq migrate api vote-worker nginx
 
 info "Waiting for Nginx"
-if wait_for_http "http://127.0.0.1/health/live" 40; then
+if wait_for_http "http://127.0.0.1:8080/health/live" 40; then
   info "Stack is ready"
 else
   echo "warning: health check did not succeed yet; containers may still be starting" >&2
@@ -123,9 +123,9 @@ cat <<'EOF'
 
 Travel Survey is running.
 
-  Survey:  http://127.0.0.1/
-  Results: http://127.0.0.1/results.html
-  Health:  http://127.0.0.1/health/live
+  Survey:  http://127.0.0.1:8080/
+  Results: http://127.0.0.1:8080/results.html
+  Health:  http://127.0.0.1:8080/health/live
 
 Useful commands (from the repo root):
 

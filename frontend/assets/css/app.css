@@ -138,6 +138,10 @@ button:disabled {
   height: 360px;
 }
 
+.chart-hourly {
+  height: 460px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

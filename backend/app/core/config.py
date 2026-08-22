@@ -90,6 +90,10 @@ class Settings(BaseSettings):
         return frozenset(self.country_codes)
 
     @property
+    def selection_sizes(self) -> tuple[int, ...]:
+        return tuple(range(1, self.max_selections + 1))
+
+    @property
     def read_database_url(self) -> str:
         return self.database_read_url or self.database_write_url
 
