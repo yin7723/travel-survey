@@ -1,0 +1,126 @@
+services:
+  postgres-writer:
+    image: postgres:16.9-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-survey}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-survey}
+      POSTGRES_DB: ${POSTGRES_DB:-travel_survey}
+    volumes:
+      - postgres_writer_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-survey} -d ${POSTGRES_DB:-travel_survey}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-survey}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-survey}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: ./backend
+      target: migrate
+    environment:
+      DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:-postgresql+psycopg://survey:survey@postgres-writer:5432/travel_survey}
+    depends_on:
+      postgres-writer:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ./backend
+      target: api
+    environment:
+      SERVICE_NAME: api
+      DATABASE_WRITE_URL: ${DATABASE_WRITE_URL:-postgresql+asyncpg://survey:survey@postgres-writer:5432/travel_survey}
+      DATABASE_READ_URL: ${DATABASE_READ_URL:-}
+      DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:-postgresql+psycopg://survey:survey@postgres-writer:5432/travel_survey}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://survey:survey@rabbitmq:5672/}
+      SUPPORTED_COUNTRIES: ${SUPPORTED_COUNTRIES:-JPN,KOR,SGP,TWN,THA,VNM,MYS,IDN,PHL,AUS,NZL,USA,CAN,GBR,FRA,ITA,DEU,ESP,CHE}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  vote-worker:
+    build:
+      context: ./backend
+      target: worker
+    environment:
+      SERVICE_NAME: vote-worker
+      DATABASE_WRITE_URL: ${DATABASE_WRITE_URL:-postgresql+asyncpg://survey:survey@postgres-writer:5432/travel_survey}
+      DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:-postgresql+psycopg://survey:survey@postgres-writer:5432/travel_survey}
+      DB_RECOVERY_POLL_SECONDS: ${DB_RECOVERY_POLL_SECONDS:-2}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://survey:survey@rabbitmq:5672/}
+      SUPPORTED_COUNTRIES: ${SUPPORTED_COUNTRIES:-JPN,KOR,SGP,TWN,THA,VNM,MYS,IDN,PHL,AUS,NZL,USA,CAN,GBR,FRA,ITA,DEU,ESP,CHE}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    ports:
+      - "8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  seed:
+    build:
+      context: ./backend
+      target: seed
+    profiles: ["seed"]
+    environment:
+      DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:-postgresql+psycopg://survey:survey@postgres-writer:5432/travel_survey}
+      SUPPORTED_COUNTRIES: ${SUPPORTED_COUNTRIES:-JPN,KOR,SGP,TWN,THA,VNM,MYS,IDN,PHL,AUS,NZL,USA,CAN,GBR,FRA,ITA,DEU,ESP,CHE}
+    depends_on:
+      postgres-writer:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_writer_data:
+  rabbitmq_data:

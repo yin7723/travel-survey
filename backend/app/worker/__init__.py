@@ -1,0 +1,1 @@
+"""Vote consumer worker."""

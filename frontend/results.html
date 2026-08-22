@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Travel Survey Results</title>
+    <link rel="stylesheet" href="/assets/css/app.css?v=1" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <nav class="nav" aria-label="Primary">
+          <a href="/index.html" data-i18n="nav_survey">Survey</a>
+          <a href="/results.html" data-i18n="nav_results">Results</a>
+          <label class="lang" for="lang">
+            <span class="sr-only">Language</span>
+            <select id="lang">
+              <option value="en">English</option>
+              <option value="sc">简体中文</option>
+              <option value="tc">繁體中文</option>
+            </select>
+          </label>
+        </nav>
+        <h1 data-i18n="results_title">Voting results</h1>
+        <p class="lead" data-i18n="results_lead">Totals are counted from every submitted vote.</p>
+        <button id="refresh" type="button" data-i18n="refresh">Refresh</button>
+      </header>
+      <section class="stats" aria-live="polite">
+        <div class="stat">
+          <span data-i18n="participants">Participants</span>
+          <strong id="participants-value">0</strong>
+        </div>
+        <div class="stat">
+          <span data-i18n="country_selections">Countries selected</span>
+          <strong id="selections-value">0</strong>
+        </div>
+      </section>
+      <section class="card">
+        <h2 data-i18n="top_three">Top 3 countries</h2>
+        <ol id="top-countries" class="top-list"></ol>
+      </section>
+      <section class="card">
+        <h2 data-i18n="all_votes">Votes by country</h2>
+        <p id="chart-summary" class="sr-only"></p>
+        <div id="totals-chart" class="chart" role="img" aria-describedby="chart-summary"></div>
+      </section>
+      <section class="card">
+        <h2 data-i18n="selection_size">Participants by number of countries selected</h2>
+        <div id="selection-chart" class="chart" role="img"></div>
+      </section>
+      <section class="card">
+        <h2 data-i18n="last_24h">Last 24 hours</h2>
+        <div id="hourly-chart" class="chart" role="img"></div>
+      </section>
+      <section class="card">
+        <h2 data-i18n="last_24h_selection_size">Last 24 hours by number of countries selected</h2>
+        <div id="hourly-selection-chart" class="chart" role="img"></div>
+      </section>
+      <p id="status" class="status" aria-live="polite"></p>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
+    <script src="/assets/js/api.js?v=1"></script>
+    <script src="/assets/js/i18n.js?v=2"></script>
+    <script src="/assets/js/results.js?v=3"></script>
+  </body>
+</html>
