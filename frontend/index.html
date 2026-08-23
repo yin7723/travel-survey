@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Travel Survey</title>
+    <link rel="stylesheet" href="/assets/css/app.css?v=1" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <nav class="nav" aria-label="Primary">
+          <a href="/index.html" data-i18n="nav_survey">Survey</a>
+          <a href="/results.html" data-i18n="nav_results">Results</a>
+          <label class="lang" for="lang">
+            <span class="sr-only">Language</span>
+            <select id="lang">
+              <option value="en">English</option>
+              <option value="sc">简体中文</option>
+              <option value="tc">繁體中文</option>
+            </select>
+          </label>
+        </nav>
+        <h1 data-i18n="survey_title">Travel preferences</h1>
+        <p class="lead" data-i18n="survey_lead">Select up to 5 countries you would like to visit.</p>
+      </header>
+      <main class="card">
+        <form id="survey-form">
+          <fieldset>
+            <legend class="sr-only" data-i18n="survey_title">Travel preferences</legend>
+            <div id="countries" class="countries"></div>
+          </fieldset>
+          <p id="status" class="status" aria-live="polite"></p>
+          <button id="submit" type="submit" data-i18n="submit">Submit vote</button>
+        </form>
+      </main>
+    </div>
+    <script src="/assets/js/api.js?v=1"></script>
+    <script src="/assets/js/i18n.js?v=2"></script>
+    <script src="/assets/js/survey.js?v=1"></script>
+  </body>
+</html>
