@@ -27,7 +27,7 @@ async function loadResults(force = false) {
   try {
     const data = await Api.getResults(24);
     renderTotals(data);
-    renderTop(data.top_countries || []);
+    renderTop((data.country_totals || []).slice(0, 3));
     renderTotalsChart(data.country_totals || []);
     renderSelectionChart(data.selection_distribution || []);
     renderHourlyChart(data.last_24_hours || []);

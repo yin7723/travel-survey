@@ -203,7 +203,6 @@ async def fetch_results(
             country_selections=int(totals_row.country_selections),
         ),
         selection_distribution=global_selection,
-        top_countries=country_totals[:3],
         country_totals=country_totals,
         last_24_hours=last_hours,
     )

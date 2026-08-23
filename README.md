@@ -50,6 +50,8 @@ Open:
 
 - Survey: http://127.0.0.1:8080/
 - Results: http://127.0.0.1:8080/results.html
+- API docs (Swagger): http://127.0.0.1:8080/docs
+- OpenAPI JSON: http://127.0.0.1:8080/openapi.json
 
 Existing `.env` files are not overwritten. Volumes are never deleted.
 
@@ -73,3 +75,4 @@ The default is one million rows over the last seven days. Use a smaller `--count
 - DB write is still the bottleneck. RabbitMQ handles the queuing of DB write jobs. RabbitMQ can also scale up using 3-node config.
 - Can consider not checking the status of submission in frontend, as it is making a lot of GET requests.
 - Not a nice idea to put plain-text password in .env.
+- Can consider cache countries and results output in FastAPI but not Nginx.

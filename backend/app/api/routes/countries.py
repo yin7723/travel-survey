@@ -7,7 +7,12 @@ from app.schemas.countries import CountriesResponse, CountryItem
 router = APIRouter(prefix="/api/v1", tags=["countries"])
 
 
-@router.get("/countries", response_model=CountriesResponse)
+@router.get(
+    "/countries",
+    response_model=CountriesResponse,
+    summary="List enabled countries",
+    description="Returns ISO alpha-3 codes and the maximum number of selections allowed per vote.",
+)
 async def list_countries(
     settings: Settings = Depends(settings_dep),
 ) -> CountriesResponse:

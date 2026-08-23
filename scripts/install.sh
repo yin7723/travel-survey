@@ -125,6 +125,7 @@ Travel Survey is running.
 
   Survey:  http://127.0.0.1:8080/
   Results: http://127.0.0.1:8080/results.html
+  API docs: http://127.0.0.1:8080/docs
   Health:  http://127.0.0.1:8080/health/live
 
 Useful commands (from the repo root):

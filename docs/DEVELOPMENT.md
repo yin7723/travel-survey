@@ -228,11 +228,6 @@ The minimum implementation may return `committed` with `submission_id` when `rec
     {"countries_selected": 4, "participants": 198930},
     {"countries_selected": 5, "participants": 199630}
   ],
-  "top_countries": [
-    {"country_code": "JPN", "votes": 190120},
-    {"country_code": "KOR", "votes": 181004},
-    {"country_code": "SGP", "votes": 175902}
-  ],
   "country_totals": [
     {"country_code": "JPN", "votes": 190120}
   ],
@@ -263,7 +258,7 @@ The endpoint must return 25 hourly buckets for `hours=24` (the current partial U
 
 Each `last_24_hours[].participants` value is the number of vote rows in that UTC hour that also fall inside the rolling lookback; `last_24_hours[].country_selections` is the number of country choices contained in those rows. Every hourly `selection_distribution` also contains all five selection sizes, including zeros, and its participant counts must sum to that hour's `participants`.
 
-Country totals and the top three are ordered by vote count descending, then country code ascending to make ties deterministic.
+Country totals are ordered by vote count descending, then country code ascending to make ties deterministic. The UI shows the first three entries as the top countries.
 
 ### Health endpoints
 
@@ -324,7 +319,7 @@ GROUP BY cardinality(country_codes)
 ORDER BY countries_selected;
 ```
 
-All-country counts and the top three use one `unnest` aggregation, not one GIN query per configured country:
+All-country counts use one `unnest` aggregation, not one GIN query per configured country:
 
 ```sql
 SELECT country_code, count(*) AS votes
@@ -334,7 +329,7 @@ GROUP BY country_code
 ORDER BY votes DESC, country_code ASC;
 ```
 
-FastAPI takes the first three rows for `top_countries` and returns the complete set as `country_totals`.
+FastAPI returns the complete ordered set as `country_totals`. The frontend takes the first three rows for the top-countries list.
 
 Hourly participant and country-selection totals use the `created_at` index to limit the source rows and `generate_series` to preserve empty UTC hours. A lookback of N hours emits N+1 hour-aligned buckets so votes from exactly N hours ago are included:
 
@@ -639,7 +634,7 @@ Although abusive use is excluded from the assignment:
 - Dead-letter routing.
 - Direct totals equal `COUNT(*)` and `SUM(cardinality(country_codes))` from `votes`.
 - Global selection distribution has five buckets, matches direct cardinality grouping, and sums to total participants.
-- Country totals/top three equal one source-table `unnest` aggregation.
+- Country totals equal one source-table `unnest` aggregation; the UI treats the first three as the top countries.
 - Hourly output includes 25 buckets for a 24-hour lookback, with a partial earliest hour from `now - 24 hours`, correct participant, country-selection, and five-bucket selection-distribution counts.
 - Writer fallback when no read replica is configured.
 - Replica endpoints remain read-only.
@@ -649,7 +644,7 @@ Although abusive use is excluded from the assignment:
 - Submit 1–5 countries through Nginx and observe committed totals.
 - Render all three languages.
 - Preserve query parameters into bounded `user_info`.
-- Verify totals, top three, global selection distribution, and 25 hourly buckets for a 24-hour lookback with hourly selection distributions.
+- Verify totals, the first three `country_totals` as the top countries, global selection distribution, and 25 hourly buckets for a 24-hour lookback with hourly selection distributions.
 - Scale API and worker containers without changing behavior.
 - Restart RabbitMQ, a worker, an API instance, and the writer under controlled tests without acknowledged-vote loss.
 
@@ -715,7 +710,7 @@ Record hardware, container limits, API/worker counts, pool sizes, queue drain ti
 | Countries-selected total | Result API and UI expose `SUM(cardinality(country_codes))` from `votes`. |
 | Selection-size distribution | API and bar chart show participant counts for exactly 1, 2, 3, 4, and 5 selected countries, including zero buckets. |
 | Total-vote visualization | ECharts renders country-selection totals. |
-| Top three countries | API returns deterministic top three and UI highlights them. |
+| Top three countries | UI shows the first three `country_totals` entries; ordering is vote count descending, then country code. |
 | Last-24-hour distribution | API emits 25 UTC hourly buckets for a 24-hour lookback, with a partial earliest hour, participant count, country-selection count, five selection-size buckets, and per-country votes; the UI renders the hourly selection-size chart. |
 | FastAPI backend | Versioned APIs, health endpoints, worker integration, and tests run in backend containers. |
 | HTML, vanilla JS, ECharts | Static survey and result pages use no frontend framework. |

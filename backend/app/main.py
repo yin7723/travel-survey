@@ -23,6 +23,25 @@ from app.core.logging import configure_logging
 from app.db.session import dispose_engines, init_engines
 from app.services.publisher import RabbitVotePublisher
 
+OPENAPI_TAGS = [
+    {
+        "name": "countries",
+        "description": "Enabled survey countries and the maximum number of selections.",
+    },
+    {
+        "name": "votes",
+        "description": "Accept a vote into the queue and look up commit status by receipt.",
+    },
+    {
+        "name": "results",
+        "description": "Aggregated counts calculated directly from the votes table.",
+    },
+    {
+        "name": "health",
+        "description": "Liveness and readiness probes for the API process.",
+    },
+]
+
 
 class RequestIdMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
@@ -77,7 +96,23 @@ def create_app(settings: Settings | None = None, *, connect_runtime: bool = True
             await publisher.close()
             await dispose_engines()
 
-    app = FastAPI(title=settings.app_name, lifespan=lifespan)
+    app = FastAPI(
+        title="Travel Survey API",
+        summary="Vote on travel-country preferences and read aggregated results.",
+        description=(
+            "Participants pick 1–5 enabled countries. "
+            "`POST /api/v1/votes` validates the body and publishes a durable RabbitMQ message, "
+            "then returns `202` with a `receipt_id`. "
+            "A worker inserts the append-only `votes` row. "
+            "`GET /api/v1/results` counts committed rows directly."
+        ),
+        version="1.0.0",
+        openapi_tags=OPENAPI_TAGS,
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
+        lifespan=lifespan,
+    )
     app.state.settings = settings
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
